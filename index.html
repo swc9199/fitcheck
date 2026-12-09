@@ -82,6 +82,7 @@ svg.av{width:100%;max-width:320px;height:auto}
 <h2>영상으로 재기 (기본)</h2>
 <div id="engine" class="sub" style="margin:-4px 0 10px">⏳ 분석 엔진 준비 중…</div>
 <label class="f">내 키 (맨발, cm)<input type="number" id="height" inputmode="decimal" placeholder="예: 173" min="100" max="230"></label>
+<div id="hHint" class="hide" style="color:#c23b3b;font-size:13px;font-weight:700;margin:-4px 0 8px">↑ 키를 먼저 넣어주세요 (치수 계산의 기준이에요)</div>
 <div class="guide">
 <div><b>① 몸에 붙는 옷</b>헐렁한 옷은 치수가 크게 나와요</div>
 <div><b>② 맨발 · 전신</b>머리부터 발끝까지 화면 안에</div>
@@ -90,7 +91,7 @@ svg.av{width:100%;max-width:320px;height:auto}
 </div>
 <div class="row">
 <button class="btn" style="flex:1" id="btnCam">🎥 영상 찍기</button><input type="file" id="vidCam" accept="video/*" capture="environment" class="hide">
-<label class="btn ghost" style="flex:1"><input type="file" id="vid" accept="video/*,image/*" multiple class="hide">📁 영상·사진 올리기 (여러 개)</label>
+<label class="btn ghost" style="flex:1"><input type="file" id="vid" accept=".mp4,.mov,.m4v,.webm,.3gp,.mkv,.avi,.jpg,.jpeg,.png,.webp,.heic" multiple class="hide">📁 영상·사진 올리기 (여러 개)</label>
 </div>
 <div class="row" style="margin-top:8px">
 <button class="btn gray" id="btnManual">✍️ 직접 입력</button>
@@ -181,7 +182,7 @@ svg.av{width:100%;max-width:320px;height:auto}
 <div id="camMsg" style="position:absolute;top:14px;left:10px;right:10px;text-align:center;color:#fff;font-size:18px;font-weight:800;text-shadow:0 1px 4px #000"></div>
 <div id="camCount" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:120px;font-weight:900;text-shadow:0 2px 10px #000;pointer-events:none"></div></div>
 <div style="display:flex;gap:8px;padding:12px 12px calc(12px + env(safe-area-inset-bottom));background:#111">
-<button class="btn gray" id="camCancel">취소</button><button class="btn gray" id="camFlip">🔄 앞/뒤</button><button class="btn" id="camRec" style="flex:1">⏺ 시작 (5초 뒤 12초 촬영)</button></div></div>
+<input type="number" id="camH" inputmode="decimal" placeholder="키 cm" style="width:84px;font-size:16px;padding:10px;border-radius:10px;border:0"><button class="btn gray" id="camCancel">취소</button><button class="btn gray" id="camFlip">🔄 앞/뒤</button><button class="btn" id="camRec" style="flex:1">⏺ 시작</button></div></div>
 <video id="vEl" muted playsinline class="hide"></video>
 <canvas id="work" class="hide"></canvas>
 <canvas id="maskC" class="hide"></canvas>
@@ -272,8 +273,8 @@ function waitEv(el, ev, ms=4000){ return new Promise(res=>{ let done=false; cons
 
 function needHeight(){
   const H = parseFloat($('height').value);
-  if(!H || H<100 || H>230){ say('먼저 키를 입력해 주세요 (cm).'); $('height').focus(); $('height').style.borderColor='#c23b3b'; return null; }
-  $('height').style.borderColor=''; return H;
+  if(!H || H<100 || H>230){ say('먼저 키를 입력해 주세요 (cm).'); $('height').style.borderColor='#c23b3b'; $('hHint').classList.remove('hide'); $('height').scrollIntoView({behavior:'smooth',block:'center'}); return null; }
+  $('height').style.borderColor=''; $('hHint').classList.add('hide'); return H;
 }
 // 공통: 프레임들을 하나씩 분석 (grab(i, ctx)가 i번째 장면을 그려줌)
 let pool=[], poolSrc=0, poolH=null, fails={};
@@ -357,7 +358,7 @@ async function camStart(){
 }
 function camClose(){ if(camStream) camStream.getTracks().forEach(t=>t.stop()); camStream=null; $('camV').srcObject=null; $('cam').classList.add('hide'); camBusy=false; }
 $('btnCam').onclick = async ()=>{
-  const H = needHeight(); if(!H) return;
+  $('camH').value = $('height').value;
   if(!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)){ camBlocked(); return; }
   try{
     $('cam').classList.remove('hide'); $('camMsg').textContent='머리부터 발끝까지 다 나오게 폰을 세워두세요'; $('camCount').textContent='';
@@ -375,8 +376,11 @@ function speak(t){ try{ const u=new SpeechSynthesisUtterance(t); u.lang='ko-KR';
 $('camCancel').onclick = camClose;
 $('camFlip').onclick = async ()=>{ if(camBusy) return; camFacing = camFacing==='user'?'environment':'user'; try{ await camStart(); }catch(_){ say('카메라를 바꾸지 못했어요.'); } };
 $('camRec').onclick = async ()=>{
-  if(camBusy) return; camBusy=true;
-  const H = needHeight(); if(!H){ camClose(); return; }
+  if(camBusy) return;
+  $('height').value = $('camH').value;
+  const H = parseFloat($('camH').value);
+  if(!H || H<100 || H>230){ $('camH').style.outline='3px solid #ff6b6b'; $('camMsg').textContent='아래 칸에 키(cm)를 먼저 넣어주세요'; $('camH').focus(); return; }
+  $('camH').style.outline=''; camBusy=true;
   const cv=$('camV'), sleep=ms=>new Promise(r=>setTimeout(r,ms));
   for(let c=5;c>0;c--){ if(!camStream) return; $('camCount').textContent=c; $('camMsg').textContent='제자리로 가서 팔을 살짝 벌리세요'; if(c===5) speak('5초 뒤 시작합니다. 제자리로 가서 팔을 살짝 벌리세요'); await sleep(1000); }
   $('camCount').textContent=''; speak('시작. 천천히 한 바퀴 도세요');
