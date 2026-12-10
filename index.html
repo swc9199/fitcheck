@@ -169,6 +169,19 @@ svg.av{width:100%;max-width:320px;height:auto}
 <div id="items"></div>
 <h3>대략 입은 모습 <span class="sub">(앞모습, 비율 참고용)</span></h3>
 <div class="avatarwrap" id="avatar"></div>
+<h3>📷 내 사진에 입혀보기</h3>
+<p class="sub" style="margin-top:-2px">내 <b>전신 정면 사진</b>과 <b>옷만 나온 상품 사진</b>(흰 배경)을 넣으면, 내 사진 위에 이 사이즈 옷을 대략 겹쳐 보여줘요. 사진은 이 폰에만 저장돼요.</p>
+<div class="row">
+<label class="btn gray small"><input type="file" id="mePhoto" accept="image/*" class="hide">👤 내 전신 사진</label>
+<label class="btn gray small"><input type="file" id="tryCloth" accept="image/*" class="hide">👕 옷 사진</label>
+<button class="btn gray small" id="meDel">내 사진 지우기</button>
+</div>
+<div class="sub" id="tryMsg" style="margin:8px 0"></div>
+<div style="display:flex;justify-content:center"><canvas id="tryC" style="width:100%;max-width:380px;border-radius:12px;display:none"></canvas></div>
+<div id="tryCtl" class="hide" style="margin-top:8px">
+<label class="sub" style="display:flex;gap:8px;align-items:center">위아래 <input type="range" id="tryY" min="-15" max="15" value="0" style="flex:1"></label>
+<label class="sub" style="display:flex;gap:8px;align-items:center">크기 <input type="range" id="tryS" min="80" max="120" value="100" style="flex:1"></label>
+</div>
 <p class="sub">※ 원단 신축성·디자인에 따라 실제 느낌은 다를 수 있어요. 처음 쓰는 브랜드는 기존에 잘 맞던 옷과 같이 비교해 보세요.</p>
 </div>
 </section>
@@ -589,7 +602,7 @@ function renderEval(e){
   const fitName={slim:'슬림',regular:'레귤러',over:'오버핏'}[prefFit];
   $('verdict').className='verdict '+(bad?'t-bad':(e===best?'t-good':'t-warn'));
   const why=e.items.filter(i=>i.cls==='bad').map(i=>{const t=i.st.replace(/ \(.*\)/,''); return t.includes(i.k)?t:i.k+' '+t;}).join(', ');
-  $('verdict').textContent = (lastEval.noFit && e===best) ? `✕ 이 옷은 내 몸에 맞는 사이즈가 없어요. 그나마 가까운 건 ${e.s.name} (${why})` : bad ? `✕ ${e.s.name} — 맞지 않아요 (${why})` : (e===best ? `★ ${e.s.name} 추천 — ${fitName} 핏에 가장 가까워요` : `△ ${e.s.name} — 입을 수는 있어요 (추천: ${best.s.name})`);
+  $('verdict').textContent = (lastEval.noFit && e===best) ? `✕ 이 옷은 내 몸에 맞는 사이즈가 없어요. 그나마 가까운 건 ${e.s.name} (${why})` : bad ? `✕ ${e.s.name} — 맞지 않아요 (${why})` : (e===best ? `★ ${e.s.name} 추천 — ${fitName} 핏 기준으로 가장 잘 맞아요` : `△ ${e.s.name} — 입을 수는 있어요 (추천: ${best.s.name})`);
   $('items').innerHTML = e.items.map(it=>{
     const lo=it.zones[0][0], hi=it.zones[it.zones.length-1][1];
     const pct=Math.max(2,Math.min(98,(it.val-lo)/(hi-lo)*100));
@@ -599,6 +612,7 @@ function renderEval(e){
       <div class="sub">${it.desc}</div></div>`;
   }).join('');
   $('avatar').innerHTML = drawAvatar(b, e.s, type);
+  tryE=e; renderTry();
 }
 
 
@@ -684,7 +698,7 @@ let gPhoto=null;
 $('gPhoto').onchange = async e=>{
   const f=e.target.files[0]; e.target.value=''; if(!f) return;
   const url=URL.createObjectURL(f); const img=new Image(); img.src=url; await img.decode();
-  const k=240/Math.max(img.naturalWidth,img.naturalHeight); const c=document.createElement('canvas');
+  const k=Math.min(1,600/Math.max(img.naturalWidth,img.naturalHeight)); const c=document.createElement('canvas');
   c.width=Math.round(img.naturalWidth*k); c.height=Math.round(img.naturalHeight*k); c.getContext('2d').drawImage(img,0,0,c.width,c.height);
   gPhoto=c.toDataURL('image/jpeg',0.75); URL.revokeObjectURL(url); $('gPhotoLbl').textContent='🖼 사진 넣음 ✓';
 };
@@ -722,6 +736,70 @@ function renderCloset(){
   box.querySelectorAll('[data-cdel]').forEach(bt=>bt.onclick=()=>{ if(bt.dataset.sure){ cl.splice(+bt.dataset.cdel,1); store.set('fc_closet',cl); renderCloset(); } else { bt.dataset.sure='1'; bt.textContent='한 번 더'; } });
 }
 function esc(v){ return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+
+// ---------- 내 사진에 입혀보기 (폰 안에서 합성) ----------
+let tryE=null, tryCloth=null, meLM=null, clothCut=null, clothCutSrc=null;
+async function loadImg(src){ const i=new Image(); i.src=src; await i.decode(); return i; }
+async function fileToURL(f,max){ const u=URL.createObjectURL(f); try{ const i=await loadImg(u); const k=Math.min(1,max/Math.max(i.naturalWidth,i.naturalHeight)); const c=document.createElement('canvas'); c.width=Math.round(i.naturalWidth*k); c.height=Math.round(i.naturalHeight*k); c.getContext('2d').drawImage(i,0,0,c.width,c.height); return c.toDataURL('image/jpeg',0.85);} finally{ URL.revokeObjectURL(u);} }
+$('mePhoto').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(!f) return; store.set('fc_me_photo', await fileToURL(f,900)); meLM=null; renderTry(); };
+$('tryCloth').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(!f) return; tryCloth=await fileToURL(f,700); renderTry(); };
+$('meDel').onclick=()=>{ store.set('fc_me_photo',null); try{localStorage.removeItem('fc_me_photo');}catch(_){} meLM=null; renderTry(); say('내 사진을 지웠어요.'); };
+$('tryY').oninput=()=>renderTry(true); $('tryS').oninput=()=>renderTry(true);
+async function findMe(img){
+  const p=await getPose(); const k=512/Math.max(img.naturalWidth,img.naturalHeight);
+  const W=Math.round(img.naturalWidth*k), H=Math.round(img.naturalHeight*k);
+  const wc=$('work'); wc.width=W; wc.height=H; wc.getContext('2d').drawImage(img,0,0,W,H);
+  lastRes=null; await p.send({image:wc});
+  if(!lastRes||!lastRes.poseLandmarks) throw new Error('사진에서 사람을 못 찾았어요. 정면 전신 사진으로 넣어주세요.');
+  const L=lastRes.poseLandmarks;
+  if(L[11].visibility<0.5||L[12].visibility<0.5) throw new Error('어깨가 잘 안 보여요. 정면으로 선 사진을 넣어주세요.');
+  const mc=$('maskC'); mc.width=W; mc.height=H; const mx=mc.getContext('2d'); mx.clearRect(0,0,W,H); mx.drawImage(lastRes.segmentationMask,0,0,W,H);
+  const d=mx.getImageData(0,0,W,H).data, ua=d[3]<255; let top=-1,bot=-1;
+  for(let y=0;y<H;y++){ let c=0; for(let x=0;x<W;x++) if((ua?d[(y*W+x)*4+3]:d[(y*W+x)*4])>127) c++; if(c>2){ if(top<0) top=y; bot=y; } }
+  const full = top>1 && bot<H-2;
+  return {L:L.map(q=>({x:q.x,y:q.y})), top:top/H, bot:bot/H, full};
+}
+function cutCloth(img){
+  const W=img.naturalWidth, H=img.naturalHeight, c=document.createElement('canvas'); c.width=W; c.height=H;
+  const x=c.getContext('2d'); x.drawImage(img,0,0); const id=x.getImageData(0,0,W,H), d=id.data;
+  let r=0,g=0,b=0,n=0; for(let i=0;i<W;i++) for(const y of [0,H-1]){ const o=(y*W+i)*4; r+=d[o];g+=d[o+1];b+=d[o+2];n++; } for(let y=0;y<H;y++) for(const i of [0,W-1]){ const o=(y*W+i)*4; r+=d[o];g+=d[o+1];b+=d[o+2];n++; }
+  r/=n; g/=n; b/=n; const tol=42, seen=new Uint8Array(W*H), st=[];
+  const near=o=>Math.abs(d[o]-r)+Math.abs(d[o+1]-g)+Math.abs(d[o+2]-b)<tol*1.8;
+  for(let i=0;i<W;i++){ st.push(i, (H-1)*W+i); } for(let y=0;y<H;y++){ st.push(y*W, y*W+W-1); }
+  while(st.length){ const p=st.pop(); if(seen[p]) continue; seen[p]=1; if(!near(p*4)) continue; d[p*4+3]=0; const px=p%W, py=(p/W)|0;
+    if(px>0) st.push(p-1); if(px<W-1) st.push(p+1); if(py>0) st.push(p-W); if(py<H-1) st.push(p+W); }
+  x.putImageData(id,0,0);
+  let x0=W,y0=H,x1=0,y1=0; for(let y=0;y<H;y++) for(let i=0;i<W;i++) if(d[(y*W+i)*4+3]>0){ if(i<x0)x0=i; if(i>x1)x1=i; if(y<y0)y0=y; if(y>y1)y1=y; }
+  if(x1<=x0||y1<=y0) return null;
+  return {c, x0,y0,w:x1-x0+1,h:y1-y0+1, removed: n>0};
+}
+let tryBusy=false;
+async function renderTry(quick){
+  const msg=$('tryMsg'), cv=$('tryC'); const me=store.get('fc_me_photo'); const cl=tryCloth||gPhoto;
+  if(!tryE) return;
+  if(!me||!cl){ cv.style.display='none'; $('tryCtl').classList.add('hide'); msg.innerHTML = !me&&!cl ? '내 전신 사진과 옷 사진을 넣어주세요.' : (!me?'👤 내 전신 사진을 넣어주세요.':'👕 옷 사진(흰 배경 상품 사진)을 넣어주세요.'); return; }
+  if(tryBusy) return; tryBusy=true;
+  try{
+    if(!quick) msg.textContent='⏳ 합성 중…';
+    const mi=await loadImg(me);
+    if(!meLM) meLM=await findMe(mi);
+    if(clothCutSrc!==cl){ clothCut=cutCloth(await loadImg(cl)); clothCutSrc=cl; }
+    if(!clothCut) throw new Error('옷 사진에서 옷 모양을 못 찾았어요. 흰 배경에 옷만 나온 사진을 넣어주세요.');
+    const W=mi.naturalWidth, H=mi.naturalHeight; cv.width=W; cv.height=H; const x=cv.getContext('2d'); x.drawImage(mi,0,0);
+    const b=lastEval.b, g=tryE.s, L=meLM.L;
+    const pxCm = meLM.full ? ((meLM.bot-meLM.top)*H)/b.height : (Math.hypot((L[11].x-L[12].x)*W,(L[11].y-L[12].y)*H)*1.18)/b.shoulder;
+    const adjS=$('tryS').value/100, adjY=+$('tryY').value;
+    const lenCm = g.length || (b.hipLen+5);
+    const th = lenCm*pxCm*adjS; const sc = th/clothCut.h; const tw = clothCut.w*sc*0.92;
+    const nx=((L[11].x+L[12].x)/2)*W, sy=((L[11].y+L[12].y)/2)*H;
+    const ty = sy - 5*pxCm + adjY*pxCm;
+    x.drawImage(clothCut.c, clothCut.x0, clothCut.y0, clothCut.w, clothCut.h, nx-tw/2, ty, tw, th);
+    cv.style.display='block'; $('tryCtl').classList.remove('hide');
+    msg.innerHTML = `<b>${esc(g.name)}</b> 사이즈를 내 사진에 겹친 대략적인 모습이에요 (총장 ${r1(lenCm)}cm 기준)${meLM.full?'':' · 발끝까지 안 나와서 어깨 기준으로 맞췄어요'}. 어긋나면 아래 막대로 조절하세요.`;
+  }catch(err){ msg.innerHTML='⚠️ '+esc(err.message); cv.style.display='none'; }
+  finally{ tryBusy=false; }
+}
 
 // ---------- 아바타 (앞모습) ----------
 function drawAvatar(b, g, type){
