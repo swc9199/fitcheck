@@ -72,7 +72,8 @@ svg.av{width:100%;max-width:320px;height:auto}
 <nav>
 <button data-tab="me" class="on">① 내 치수</button>
 <button data-tab="cloth">② 옷 비교</button>
-<button data-tab="hist">③ 기록</button>
+<button data-tab="closet">③ 옷장</button>
+<button data-tab="hist">④ 기록</button>
 </nav>
 <main>
 
@@ -132,12 +133,14 @@ svg.av{width:100%;max-width:320px;height:auto}
 </div>
 <div class="card">
 <h2>쇼핑몰 사이즈표 입력</h2>
+<label class="btn" style="width:100%;margin-bottom:6px"><input type="file" id="capImg" accept="image/*" class="hide">📸 사이즈표 캡처로 자동 입력</label>
+<div class="sub" id="capMsg" style="margin-bottom:10px">쇼핑몰 화면의 <b>실측 사이즈표</b>를 캡처해서 올리면 숫자를 읽어 아래 표에 채워줘요. 캡처는 이 폰 안에서만 읽어요.</div>
 <div class="grid2">
 <label class="f">상품 이름<input type="text" id="gName" placeholder="예: 홈쇼핑 반팔티"></label>
 <label class="f">소매<select id="gType"><option value="short">반팔</option><option value="long">긴팔</option></select></label>
 </div>
 <div class="row" style="justify-content:space-between;margin-bottom:6px">
-<span class="sub">가슴 표기 방식</span>
+<span class="sub">아래 표는 읽어온 숫자예요. 틀린 칸만 고치면 돼요 · 가슴 표기</span>
 <div class="seg" id="chestMode"><button data-v="flat" class="on">단면(반둘레)</button><button data-v="circ">둘레</button></div>
 </div>
 <div style="overflow-x:auto">
@@ -153,6 +156,10 @@ svg.av{width:100%;max-width:320px;height:auto}
 <h3>내가 좋아하는 핏</h3>
 <div class="seg" id="prefFit"><button data-v="slim">슬림</button><button data-v="regular" class="on">레귤러</button><button data-v="over">오버핏</button></div>
 <div style="margin-top:14px"><button class="btn" id="btnCompare" style="width:100%">👕 나한테 맞는지 비교하기</button></div>
+<div class="row" style="margin-top:8px">
+<label class="btn gray" style="flex:1"><input type="file" id="gPhoto" accept="image/*" class="hide"><span id="gPhotoLbl">🖼 옷 사진(선택)</span></label>
+<button class="btn ghost" id="btnToCloset" style="flex:1">🗂 옷장에 담기</button>
+</div>
 </div>
 
 <div class="card hide" id="resultCard">
@@ -166,7 +173,16 @@ svg.av{width:100%;max-width:320px;height:auto}
 </div>
 </section>
 
-<!-- ③ 기록 -->
+<!-- ③ 옷장 -->
+<section id="tab-closet" class="hide">
+<div class="card">
+<h2>내 옷장</h2>
+<p class="sub" style="margin-top:-6px">담아둔 옷마다 지금 내 치수로 맞는 사이즈를 보여줘요. 이 폰에만 저장돼요.</p>
+<div id="closetList"></div>
+</div>
+</section>
+
+<!-- ④ 기록 -->
 <section id="tab-hist" class="hide">
 <div class="card">
 <h2>내 치수 기록</h2>
@@ -202,8 +218,9 @@ const r1 = v => Math.round(v*10)/10;
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
 function showTab(t){
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on', b.dataset.tab===t));
-  ['me','cloth','hist'].forEach(x=>$('tab-'+x).classList.toggle('hide', x!==t));
+  ['me','cloth','closet','hist'].forEach(x=>$('tab-'+x).classList.toggle('hide', x!==t));
   if(t==='hist') renderHist();
+  if(t==='closet') renderCloset();
   if(t==='cloth') $('noBody').classList.toggle('hide', !!currentBody());
   window.scrollTo(0,0);
 }
@@ -432,7 +449,7 @@ function readFrame(res, mx, W, H){
   const chestRow=Math.round(shY+0.35*torso), waistRow=Math.round(shY+0.70*torso);
   const dist=(a,b)=>Math.hypot(L[a].x-L[b].x, L[a].y-L[b].y);
   const arms=[]; [[11,13,15],[12,14,16]].forEach(([s,e,w])=>{ if(L[s].v>0.5&&L[e].v>0.5&&L[w].v>0.5) arms.push({arm:dist(s,e)+dist(e,w), up:dist(s,e)}); });
-  return { pxH, sw: Math.abs(L[11].x-L[12].x)/pxH, shJ: dist(11,12), chest:run(chestRow), waist:run(waistRow), chestRow, waistRow,
+  return { pxH, sw: Math.abs(L[11].x-L[12].x)/pxH, shJ: dist(11,12), hipJ: dist(23,24), chest:run(chestRow), waist:run(waistRow), chestRow, waistRow,
            shY, hipY, top, arms };
 }
 const median = a => { const s=a.filter(x=>x!=null&&isFinite(x)).sort((x,y)=>x-y); return s.length? s[Math.floor(s.length/2)] : null; };
@@ -448,6 +465,8 @@ function computeBody(frames, H){
   let chestW = median(front.map(f=>f.chest&&f.chest*S(f)));
   let waistW = median(front.map(f=>f.waist&&f.waist*S(f)));
   if(chestW > shJ*1.15){ chestW = shJ*0.95; warns.push('팔이 몸통에 붙어서 가슴 폭이 불확실해요. 팔을 조금 더 벌리고 찍으면 정확해져요.'); }
+  const hipJ = median(front.map(f=>f.hipJ*S(f)));
+  if(waistW > Math.min(hipJ*1.8, chestW*1.15)){ waistW = Math.min(hipJ*1.6, chestW*0.95); warns.push('허리 높이에서 손·팔이 몸통에 붙어서 허리 폭을 골반 기준으로 추정했어요. 팔을 ㅅ자로 더 벌리면 정확해져요.'); }
   let chestD, waistD;
   if(side.length>=1){
     chestD = median(side.map(f=>f.chest&&f.chest*S(f)));
@@ -460,7 +479,9 @@ function computeBody(frames, H){
   }
   const ell=(w,d)=>{ const a=w/2,b=d/2; return Math.PI*(3*(a+b)-Math.sqrt((3*a+b)*(a+3*b))); };
   const allArms = front.flatMap(f=>f.arms.map(a=>({arm:a.arm*S(f), up:a.up*S(f)})));
-  const arm = median(allArms.map(a=>a.arm)), up = median(allArms.map(a=>a.up));
+  const pct=(a,q)=>{ const s=a.filter(x=>x&&isFinite(x)).sort((x,y)=>x-y); return s.length? s[Math.min(s.length-1,Math.floor(s.length*q))] : null; };
+  const allArms2 = frames.flatMap(f=>f.arms.map(a=>({arm:a.arm*S(f), up:a.up*S(f)})));
+  const arm = pct(allArms2.map(a=>a.arm),0.8), up = pct(allArms2.map(a=>a.up),0.8); // 비스듬히 찍혀 짧아진 장면은 빼고 긴 쪽 기준
   const hipLen = median(front.map(f=>(f.hipY-f.shY)*S(f)))+4;
   const waistLen = median(front.map(f=>(f.waistRow-f.shY)*S(f)))+4;
   if(!arm) warns.push('팔이 잘 안 보여서 팔길이는 키로 추정했어요.');
@@ -477,7 +498,7 @@ function seg(id, cb){ document.querySelectorAll('#'+id+' button').forEach(b=>b.o
 seg('chestMode', v=>chestMode=v); seg('prefFit', v=>prefFit=v);
 function addRow(vals={}){
   const tr=document.createElement('tr');
-  tr.innerHTML = `<td><input type="text" value="${vals.n||''}" placeholder="M"></td>`+
+  tr.innerHTML = `<td><input type="text" value="${esc(vals.n||'')}" placeholder="M"></td>`+
     ['s','c','l','sl'].map(k=>`<td><input type="number" inputmode="decimal" value="${vals[k]??''}"></td>`).join('')+
     `<td><button class="btn gray small" title="삭제">✕</button></td>`;
   tr.querySelector('button').onclick=()=>tr.remove();
@@ -552,7 +573,7 @@ $('btnCompare').onclick=()=>{
   const evs=sizes.map(s=>({s, ...evaluate(b,s,type)}));
   const hasBad = e=>e.items.some(i=>i.cls==='bad');
   const pool = evs.filter(e=>!hasBad(e)); const best=(pool.length?pool:evs).reduce((a,c)=>c.score<a.score?c:a);
-  lastEval={b,evs,best,type};
+  lastEval={b,evs,best,type,noFit:!pool.length};
   $('resTitle').textContent = ($('gName').value||'이 옷')+' 비교 결과';
   $('sizeBtns').innerHTML='';
   evs.forEach(e=>{ const bt=document.createElement('button'); bt.innerHTML=e.s.name+(e===best?' <span class="star">★</span>':''); bt.onclick=()=>renderEval(e); $('sizeBtns').appendChild(bt); });
@@ -567,7 +588,8 @@ function renderEval(e){
   const bad=e.items.some(i=>i.cls==='bad');
   const fitName={slim:'슬림',regular:'레귤러',over:'오버핏'}[prefFit];
   $('verdict').className='verdict '+(bad?'t-bad':(e===best?'t-good':'t-warn'));
-  $('verdict').textContent = bad ? `✕ ${e.s.name} — 맞지 않는 부분이 있어요` : (e===best ? `★ ${e.s.name} 추천 — ${fitName} 핏에 가장 가까워요` : `△ ${e.s.name} — 입을 수는 있어요 (추천: ${best.s.name})`);
+  const why=e.items.filter(i=>i.cls==='bad').map(i=>{const t=i.st.replace(/ \(.*\)/,''); return t.includes(i.k)?t:i.k+' '+t;}).join(', ');
+  $('verdict').textContent = (lastEval.noFit && e===best) ? `✕ 이 옷은 내 몸에 맞는 사이즈가 없어요. 그나마 가까운 건 ${e.s.name} (${why})` : bad ? `✕ ${e.s.name} — 맞지 않아요 (${why})` : (e===best ? `★ ${e.s.name} 추천 — ${fitName} 핏에 가장 가까워요` : `△ ${e.s.name} — 입을 수는 있어요 (추천: ${best.s.name})`);
   $('items').innerHTML = e.items.map(it=>{
     const lo=it.zones[0][0], hi=it.zones[it.zones.length-1][1];
     const pct=Math.max(2,Math.min(98,(it.val-lo)/(hi-lo)*100));
@@ -578,6 +600,128 @@ function renderEval(e){
   }).join('');
   $('avatar').innerHTML = drawAvatar(b, e.s, type);
 }
+
+
+// ---------- 사이즈표 캡처 → 글자 읽기 (폰 안에서) ----------
+let ocrW=null;
+function loadScript(src){ return new Promise((res,rej)=>{ const sc=document.createElement('script'); sc.src=src; sc.onload=res; sc.onerror=()=>rej(new Error('글자 인식 엔진 파일을 못 불러왔어요')); document.head.appendChild(sc); }); }
+async function getOCR(){
+  if(ocrW) return ocrW;
+  if(typeof Tesseract==='undefined') await loadScript('ocr/tesseract.min.js');
+  ocrW = await Tesseract.createWorker(['kor','eng'],1,{workerPath:'ocr/worker.min.js', corePath:'ocr/core', langPath:'ocr/lang', gzip:true, workerBlobURL:false});
+  await ocrW.setParameters({preserve_interword_spaces:'1'});
+  return ocrW;
+}
+function colKey(t){
+  t=t.replace(/\s/g,'');
+  if(/부리|밑단|암홀|허리|엉덩|허벅|밑위|발목|목둘레|넥/.test(t)) return null;
+  if(/소매/.test(t)) return 'sl';
+  if(/어깨/.test(t)) return 's';
+  if(/가슴|품|체스트/.test(t)) return 'c';
+  if(/총장|총기장|기장|길이/.test(t)) return 'l';
+  return /[가-힣]/.test(t)?null:'?';
+}
+const isSizeTok=t=>/^(XXS|XS|S|M|L|XL|XXL|XXXL|[2-5]XL|FREE|F|\d{2,3})$/i.test(t);
+const numTok=t=>{ t=t.replace(',','.'); if(/^\d{1,3}(\.\d{1,2})?$/.test(t)) return parseFloat(t); return null; };
+function parseSizeText(text){
+  const lines=text.split('\n').map(l=>l.trim()).filter(Boolean);
+  const rows=[];
+  // ① 가로형: 위쪽에 항목 이름 줄, 아래에 사이즈별 줄 (무신사 등)
+  let hi=-1, hdr=null;
+  for(let i=0;i<lines.length;i++){
+    const cells=lines[i].split(/\s{2,}|\t/).map(c=>c.trim()).filter(Boolean);
+    const ks=cells.map(colKey); const known=ks.filter(k=>k&&k!=='?').length;
+    if(known>=2){ const first=ks.findIndex(k=>k&&k!=='?'); hdr=ks.slice(first); hi=i; break; }
+  }
+  if(hdr){
+    for(const l of lines.slice(hi+1)){
+      const cells=l.split(/\s+/); if(!isSizeTok(cells[0])) continue;
+      const vals=cells.slice(1).map(numTok); if(vals.filter(v=>v!=null).length<2) continue;
+      const r={n:cells[0].toUpperCase()}; hdr.forEach((k,i)=>{ if(k&&k!=='?'&&vals[i]!=null&&r[k]==null) r[k]=vals[i]; }); rows.push(r);
+    }
+  }
+  // ② 세로형: "사이즈 S M L" 줄 + "어깨너비 44 46 48" 줄들
+  if(!rows.length){
+    let sizes=null;
+    for(const l of lines){
+      const cells=l.split(/\s+/); const sz=cells.filter(isSizeTok);
+      if(!sizes && sz.length>=2 && cells.filter(c=>numTok(c)!=null&&!isSizeTok(c)).length===0){ sizes=sz.map(x=>x.toUpperCase()); sizes.forEach(n=>rows.push({n})); continue; }
+      if(sizes){ const m=l.match(/^([가-힣A-Za-z()\s]+?)\s+([\d.,\s-]+)$/); if(!m) continue; const k=colKey(m[1]); if(!k||k==='?') continue;
+        const vals=m[2].trim().split(/\s+/).map(numTok); vals.forEach((v,i)=>{ if(rows[i]&&v!=null&&rows[i][k]==null) rows[i][k]=v; }); }
+    }
+  }
+  const good=rows.filter(r=>['s','c','l','sl'].filter(k=>r[k]!=null).length>=2);
+  const cs=good.map(r=>r.c).filter(v=>v!=null).sort((a,b)=>a-b);
+  const mode = cs.length && cs[Math.floor(cs.length/2)]>80 ? 'circ':'flat';
+  return {rows:good, mode};
+}
+function setChestMode(m){ chestMode=m; document.querySelectorAll('#chestMode button').forEach(b=>b.classList.toggle('on',b.dataset.v===m)); }
+$('capImg').onchange = async e=>{
+  const f=e.target.files[0]; e.target.value=''; if(!f) return;
+  const msg=$('capMsg'); const url=URL.createObjectURL(f);
+  try{
+    msg.innerHTML='⏳ 글자 인식 엔진 준비 중… (처음 한 번은 30초~1분 걸려요)';
+    const img=new Image(); img.src=url; await img.decode();
+    const k=Math.min(3, 3000/img.naturalWidth); const c=document.createElement('canvas');
+    c.width=Math.round(img.naturalWidth*k); c.height=Math.round(img.naturalHeight*k);
+    const x=c.getContext('2d'); x.filter='grayscale(1) contrast(1.2)'; x.drawImage(img,0,0,c.width,c.height);
+    const w=await getOCR();
+    msg.innerHTML='⏳ 사이즈표 읽는 중…';
+    const r=await w.recognize(c);
+    const out=parseSizeText(r.data.text);
+    if(!out.rows.length){ msg.innerHTML='⚠️ 사이즈표를 못 찾았어요. <b>표 부분만</b> 크게 캡처해서 다시 올리거나, 아래 표에 직접 넣어주세요.'; return; }
+    $('sizeTable').querySelector('tbody').innerHTML='';
+    out.rows.forEach(r=>addRow(r)); setChestMode(out.mode);
+    if(out.rows.some(r=>r.sl!=null && r.sl>40)) $('gType').value='long';
+    const bb=currentBody(); if(bb&&bb.chest){ setTimeout(()=>$('btnCompare').click(),50); }
+    msg.innerHTML=`✅ 사이즈 ${out.rows.length}개를 읽었어요 (${out.rows.map(r=>r.n).join(' · ')}). <b>숫자가 맞는지 한 번 확인</b>해 주세요. 가슴은 ${out.mode==='flat'?'단면':'둘레'}으로 맞췄어요.`;
+  }catch(err){ msg.innerHTML='⚠️ '+err.message; }
+  finally{ URL.revokeObjectURL(url); }
+};
+
+// ---------- 옷장 ----------
+let gPhoto=null;
+$('gPhoto').onchange = async e=>{
+  const f=e.target.files[0]; e.target.value=''; if(!f) return;
+  const url=URL.createObjectURL(f); const img=new Image(); img.src=url; await img.decode();
+  const k=240/Math.max(img.naturalWidth,img.naturalHeight); const c=document.createElement('canvas');
+  c.width=Math.round(img.naturalWidth*k); c.height=Math.round(img.naturalHeight*k); c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+  gPhoto=c.toDataURL('image/jpeg',0.75); URL.revokeObjectURL(url); $('gPhotoLbl').textContent='🖼 사진 넣음 ✓';
+};
+function readRows(){ return [...$('sizeTable').querySelectorAll('tbody tr')].map(tr=>{ const i=tr.querySelectorAll('input'); const n=x=>{const v=parseFloat(x.value); return isNaN(v)?null:v;}; return {n:i[0].value.trim(), s:n(i[1]), c:n(i[2]), l:n(i[3]), sl:n(i[4])}; }).filter(r=>r.s!=null||r.c!=null||r.l!=null); }
+$('btnToCloset').onclick = ()=>{
+  const rows=readRows(); if(!rows.length){ say('사이즈표를 먼저 넣어주세요.'); return; }
+  const cl=store.get('fc_closet')||[];
+  cl.unshift({id:Date.now(), name:$('gName').value.trim()||('상의 '+(cl.length+1)), type:$('gType').value, mode:chestMode, rows, photo:gPhoto, date:new Date().toISOString()});
+  store.set('fc_closet', cl); gPhoto=null; $('gPhotoLbl').textContent='🖼 옷 사진(선택)';
+  say('옷장에 담았어요. ③ 옷장에서 볼 수 있어요.');
+};
+function closetBest(it, b){
+  const sizes=it.rows.map(r=>({name:r.n||'-', shoulder:r.s, chest:r.c==null?null:(it.mode==='flat'?r.c*2:r.c), length:r.l, sleeve:r.sl}));
+  const evs=sizes.map(s=>({s,...evaluate(b,s,it.type)})); if(!evs.length) return null;
+  const ok=evs.filter(e=>!e.items.some(i=>i.cls==='bad')); const best=(ok.length?ok:evs).reduce((a,c)=>c.score<a.score?c:a);
+  return {best, ok:ok.length>0};
+}
+function renderCloset(){
+  const cl=store.get('fc_closet')||[]; const b=currentBody(); const box=$('closetList');
+  if(!cl.length){ box.innerHTML='<p class="sub">아직 담은 옷이 없어요. ② 옷 비교에서 사이즈표를 넣고 "옷장에 담기"를 누르세요.</p>'; return; }
+  box.innerHTML = cl.map((it,i)=>{
+    let rec='<span class="tag t-info">내 치수를 먼저 재주세요</span>';
+    if(b&&b.chest){ const r=closetBest(it,b); if(r){ const ch=r.best.items.find(x=>x.k==='가슴'); rec = r.ok ? `<span class="tag t-good">★ ${esc(r.best.s.name)} 추천</span> <span class="sub">${ch?esc(ch.st):''}</span>` : '<span class="tag t-bad">맞는 사이즈 없음</span>'; } }
+    const pic = it.photo ? `<img src="${it.photo}" style="width:64px;height:64px;object-fit:cover;border-radius:10px">` : '<div style="width:64px;height:64px;border-radius:10px;background:#eef0f4;display:flex;align-items:center;justify-content:center;font-size:28px">👕</div>';
+    return `<div class="h" style="display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)">${pic}
+      <div style="flex:1;min-width:0"><b>${esc(it.name)}</b> <span class="sub">${it.type==='long'?'긴팔':'반팔'} · ${it.rows.map(r=>esc(r.n)).join('/')}</span><br>${rec}</div>
+      <div style="display:flex;flex-direction:column;gap:6px"><button class="btn ghost small" data-open="${i}">비교</button><button class="btn gray small" data-cdel="${i}">삭제</button></div></div>`;
+  }).join('');
+  box.querySelectorAll('[data-open]').forEach(bt=>bt.onclick=()=>{
+    const it=cl[+bt.dataset.open]; showTab('cloth');
+    $('gName').value=it.name; $('gType').value=it.type; setChestMode(it.mode);
+    $('sizeTable').querySelector('tbody').innerHTML=''; it.rows.forEach(r=>addRow(r));
+    $('btnCompare').click();
+  });
+  box.querySelectorAll('[data-cdel]').forEach(bt=>bt.onclick=()=>{ if(bt.dataset.sure){ cl.splice(+bt.dataset.cdel,1); store.set('fc_closet',cl); renderCloset(); } else { bt.dataset.sure='1'; bt.textContent='한 번 더'; } });
+}
+function esc(v){ return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
 // ---------- 아바타 (앞모습) ----------
 function drawAvatar(b, g, type){
